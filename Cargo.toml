@@ -1,0 +1,8 @@
+[package]
+name = "rs-lisp"
+version = "0.1.0"
+edition = "2021"
+description = "Lisp interpreter (MAL Step 0-9 parity) with TCO, closures, macros, and atoms"
+license = "MIT"
+
+[dependencies]
