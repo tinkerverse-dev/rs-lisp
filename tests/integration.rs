@@ -1,3 +1,6 @@
+use std::io::Write;
+use std::process::{Command, Stdio};
+
 use rs_lisp::{default_env, eval_str, pr_str};
 
 #[test]
@@ -75,4 +78,39 @@ fn try_catch_throw_and_higher_order_stdlib() {
     )
     .unwrap();
     assert_eq!(pr_str(&hof, true), "120");
+}
+
+#[test]
+fn cli_eval_flag_and_repl_stdin_session() {
+    let bin = env!("CARGO_BIN_EXE_rs-lisp");
+
+    let ok = Command::new(bin)
+        .args(["-e", "(cond false 0 true (+ 20 22))"])
+        .output()
+        .unwrap();
+    assert!(ok.status.success());
+    assert_eq!(String::from_utf8(ok.stdout).unwrap().trim(), "42");
+
+    let err = Command::new(bin).args(["-e", "(/ 1 0)"]).output().unwrap();
+    assert_eq!(err.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&err.stderr).contains("division by zero"));
+
+    let mut child = Command::new(bin)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        writeln!(stdin, "(def! x 21)").unwrap();
+        writeln!(stdin, "(+ x x)").unwrap();
+    }
+    let repl_out = child.wait_with_output().unwrap();
+    assert!(repl_out.status.success());
+    let lines: Vec<&str> = std::str::from_utf8(&repl_out.stdout)
+        .unwrap()
+        .lines()
+        .collect();
+    assert_eq!(lines, vec!["21", "42"]);
 }

@@ -1,24 +1,62 @@
 # rs-lisp
 
-A Make-A-Lisp (MAL) style Lisp interpreter built in pure Rust using only the standard library (`Rc`, `RefCell`, `BTreeMap`). It supports lexical closures, iterative Tail-Call Optimization (`TCO`), `defmacro!`, `quasiquote` / `unquote` / `splice-unquote`, mutable `atom` values, structured exception handling (`try*` / `catch*` / `throw`), and higher-order standard library functions.
+A Make-A-Lisp (MAL) Step 0-9 Lisp interpreter written in pure Rust (`std` only: `Rc`, `RefCell`, `BTreeMap`, zero external crates). It supports lexical closures, iterative Tail-Call Optimization (`TCO`), `defmacro!`, `quasiquote`/`unquote`/`splice-unquote` across lists and vectors, mutable `atom` cells, structured `try*`/`catch*`/`throw` exceptions, first-class `eval`, and an interactive REPL.
 
-## Supported Features
+## Architecture
 
-- Data types: integers, strings, booleans, `nil`, symbols, `:keywords`, lists `(...)`, vectors `[...]`, hash-maps `{...}`, closures, and atoms
-- Special forms: `def!`, `defmacro!`, `let*`, `do`, `if`, `fn*`, `quote`, `quasiquote`, `try*`/`catch*`, `macroexpand`
-- Iterative tail-call optimization executing deep recursion (50,000+ frames) in constant Rust stack space
-- Builtins: arithmetic, comparisons, list/vector/map accessors, `atom`/`deref`/`reset!`/`swap!`, `throw`, `apply`, `map`, `filter`, `eval`
-- Interactive stdin REPL and `-e` expression evaluation flag
+```text
+  Source text / REPL stdin (src/main.rs)
+         |
+         v
+  src/reader.rs     Tokenizer + recursive reader (', `, ~, ~@, @, (), [], {})
+         |
+         v
+  src/eval.rs       Iterative TCO loop (loop { ast = ...; env = ...; continue; })
+    |               - Macro expansion (defmacro!, cond, macroexpand)
+    |               - Special forms (def!, let*, do, if, fn*, quote, quasiquote, try*/catch*)
+    |               - First-class eval & lexical closures in constant Rust stack space
+    +-----------------------+-----------------------+
+    |                       |                       |
+    v                       v                       v
+  src/env.rs          src/core.rs            src/types.rs & src/printer.rs
+  Lexical EnvData     Checked math (+-*/),   MalVal / MalErr values,
+  & variadic '&'      seq/map/atom/HOF,      round-trip pr_str
+                      MAL type predicates
+```
 
-## Running and Testing
+## Module Layout
+
+- `src/types.rs`: Core `MalVal` and `MalErr` representations, MAL truthiness, and list/vector structural equality
+- `src/env.rs`: Lexical `EnvData` chain with fixed and variadic (`& rest`) parameter binding
+- `src/reader.rs`: S-expression tokenizer and parser with comments, comma whitespace, escapes, and reader macros
+- `src/printer.rs`: Readable and display `pr_str` serializer with lossless string escaping
+- `src/core.rs`: Standard library builtins (checked `i64` arithmetic, lists/vectors/maps, `vec`, `atom`/`deref`/`reset!`/`swap!`, `apply`/`map`/`filter`, MAL type predicates)
+- `src/eval.rs`: Iterative TCO evaluator, `quasiquote` lowering, `macroexpand`, `cond` macro, and `default_env`
+- `src/main.rs`: One-shot `-e` evaluator and line-oriented stdin REPL
+- `tests/integration.rs`: End-to-end closure, 50,000-frame TCO, macro/atom, `try*`/`catch*`, and CLI/REPL tests
+
+## Usage
 
 ```sh
 cargo run -- -e "(do (def! inc (fn* (x) (+ x 1))) (map inc (list 1 2 3)))"
+cargo run -- -e "(cond false 1 true 42)"
+echo "(+ 20 22)" | cargo run
+```
+
+## Verification
+
+```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test --verbose
 ```
 
+## Design Trade-offs
+
+- **`Rc<RefCell<EnvData>>` over tracing GC**: Reference-counted environments keep the runtime minimal and deterministic in safe Rust without a custom mark-and-sweep collector. Self-referential recursive closures captured in their own lexical environment can form reference cycles, which is an explicit trade-off of `Rc`.
+- **Iterative TCO loop**: Tail positions in `let*`, `do`, `if`, `quasiquote`, `try*`/`catch*`, `eval`, and user closures overwrite `(ast, env)` and `continue` the `eval()` loop, allowing 50,000+ tail calls without growing the Rust call stack.
+- **Checked 64-bit integer arithmetic**: `+`, `-`, `*`, and `/` use checked operations so overflow and division by zero raise catchable `MalErr` exceptions instead of panicking.
+
 ## License
 
-MIT
+MIT License. See [LICENSE](LICENSE).

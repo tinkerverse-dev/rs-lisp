@@ -11,9 +11,10 @@ pub fn default_env() -> MalEnv {
         env.borrow_mut()
             .set(name, MalVal::Builtin(name.to_string(), func));
     }
+    env.borrow_mut().set("eval", MalVal::Eval(Rc::clone(&env)));
     let eval_env = Rc::clone(&env);
     let _ = eval_str(
-        "(def! cond (fn* (& xs) (if (> (count xs) 0) (list 'if (first xs) (if (> (count xs) 1) (nth xs 1) (throw \"odd forms to cond\")) (cons 'cond (rest (rest xs)))))))",
+        "(defmacro! cond (fn* (& xs) (if (> (count xs) 0) (list 'if (first xs) (if (> (count xs) 1) (nth xs 1) (throw \"odd forms to cond\")) (cons 'cond (rest (rest xs)))))))",
         &eval_env,
     );
     env
@@ -31,6 +32,12 @@ pub fn eval_str(src: &str, env: &MalEnv) -> Result<MalVal, MalErr> {
 pub fn apply_callable(func: &MalVal, args: &[MalVal]) -> Result<MalVal, MalErr> {
     match func {
         MalVal::Builtin(_, f) => f(args),
+        MalVal::Eval(root_env) => {
+            if args.len() != 1 {
+                return Err(MalErr::Msg("eval expects 1 argument".to_string()));
+            }
+            eval(args[0].clone(), Rc::clone(root_env))
+        }
         MalVal::Closure(c) => {
             let call_env = EnvData::with_bindings(Some(Rc::clone(&c.env)), &c.params, args)?;
             eval(c.ast.clone(), call_env)
@@ -204,6 +211,14 @@ pub fn eval(mut ast: MalVal, mut env: MalEnv) -> Result<MalVal, MalErr> {
         let args = &evaled[1..];
         match func {
             MalVal::Builtin(_, f) => return f(args),
+            MalVal::Eval(root_env) => {
+                if args.len() != 1 {
+                    return Err(MalErr::Msg("eval expects 1 argument".to_string()));
+                }
+                ast = args[0].clone();
+                env = Rc::clone(root_env);
+                continue;
+            }
             MalVal::Closure(c) => {
                 env = EnvData::with_bindings(Some(Rc::clone(&c.env)), &c.params, args)?;
                 ast = c.ast.clone();
@@ -305,4 +320,70 @@ fn qq_iter(items: &[MalVal]) -> MalVal {
         acc = MalVal::List(vec![MalVal::Sym("cons".to_string()), quoted_elt, acc]);
     }
     acc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{default_env, eval_str};
+    use crate::printer::pr_str;
+
+    #[test]
+    fn cond_macro_and_vector_quasiquote_and_eval_builtin_work() {
+        let env = default_env();
+        assert_eq!(
+            pr_str(
+                &eval_str("(cond false 1 true 2 :else 3)", &env).unwrap(),
+                true
+            ),
+            "2"
+        );
+        assert_eq!(pr_str(&eval_str("(cond)", &env).unwrap(), true), "nil");
+        assert!(eval_str("(cond true)", &env).is_err());
+
+        let v = eval_str("(let* (xs '(2 3)) `[1 ~@xs 4])", &env).unwrap();
+        assert_eq!(pr_str(&v, true), "[1 2 3 4]");
+
+        let e = eval_str(r#"(do (def! a 7) (eval (read-string "(+ a 35)")))"#, &env).unwrap();
+        assert_eq!(pr_str(&e, true), "42");
+        assert_eq!(
+            pr_str(
+                &eval_str("(apply eval (list '(+ 2 3)))", &env).unwrap(),
+                true
+            ),
+            "5"
+        );
+    }
+
+    #[test]
+    fn try_catch_handles_runtime_errors_and_macroexpand_inspects_forms() {
+        let env = default_env();
+        let caught_div = eval_str("(try* (/ 1 0) (catch* e e))", &env).unwrap();
+        assert_eq!(pr_str(&caught_div, false), "division by zero");
+
+        let expanded = eval_str("(macroexpand (cond true 1))", &env).unwrap();
+        assert_eq!(pr_str(&expanded, true), "(if true 1 (cond))");
+        assert_eq!(
+            pr_str(&eval_str("(macro? cond)", &env).unwrap(), true),
+            "true"
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_special_forms_and_non_callable_heads() {
+        let env = default_env();
+        for bad in [
+            "(def! 1 2)",
+            "(def! a)",
+            "(defmacro! m 42)",
+            "(let* (a) a)",
+            "(let* 123 1)",
+            "(if true)",
+            "(fn* (1) 2)",
+            "(try*)",
+            "(42 1 2)",
+            "(eval 1 2)",
+        ] {
+            assert!(eval_str(bad, &env).is_err(), "expected error for {bad}");
+        }
+    }
 }

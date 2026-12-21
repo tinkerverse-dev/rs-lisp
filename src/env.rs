@@ -74,3 +74,44 @@ impl EnvData {
         Err(MalErr::Msg(format!("'{key}' not found")))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::EnvData;
+    use crate::types::MalVal;
+    use std::rc::Rc;
+
+    #[test]
+    fn resolves_lexical_chain_shadowing_and_variadic_bindings() {
+        let root = EnvData::new(None);
+        root.borrow_mut().set("x", MalVal::Int(10));
+        root.borrow_mut().set("y", MalVal::Int(20));
+
+        let child = EnvData::with_bindings(
+            Some(Rc::clone(&root)),
+            &["x".to_string(), "&".to_string(), "rest".to_string()],
+            &[MalVal::Int(99), MalVal::Int(1), MalVal::Int(2)],
+        )
+        .unwrap();
+
+        assert_eq!(child.borrow().get("x").unwrap(), MalVal::Int(99));
+        assert_eq!(child.borrow().get("y").unwrap(), MalVal::Int(20));
+        assert_eq!(
+            child.borrow().get("rest").unwrap(),
+            MalVal::List(vec![MalVal::Int(1), MalVal::Int(2)])
+        );
+        assert!(child.borrow().get("missing").is_err());
+    }
+
+    #[test]
+    fn rejects_arity_mismatches_and_dangling_variadic_marker() {
+        assert!(EnvData::with_bindings(None, &["a".to_string()], &[]).is_err());
+        assert!(EnvData::with_bindings(
+            None,
+            &["a".to_string()],
+            &[MalVal::Int(1), MalVal::Int(2)]
+        )
+        .is_err());
+        assert!(EnvData::with_bindings(None, &["&".to_string()], &[]).is_err());
+    }
+}

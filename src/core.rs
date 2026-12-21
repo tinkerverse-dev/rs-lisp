@@ -19,10 +19,21 @@ pub fn builtins() -> Vec<(&'static str, BuiltinFn)> {
         (">", gt),
         (">=", gte),
         ("not", not_fn),
+        ("nil?", is_nil),
+        ("true?", is_true),
+        ("false?", is_false),
+        ("symbol?", is_symbol),
+        ("keyword?", is_keyword),
+        ("string?", is_string),
+        ("number?", is_number),
+        ("fn?", is_fn),
+        ("macro?", is_macro),
+        ("sequential?", is_sequential),
         ("list", list_fn),
         ("list?", is_list),
         ("vector", vector_fn),
         ("vector?", is_vector),
+        ("vec", vec_fn),
         ("hash-map", hash_map),
         ("map?", is_map),
         ("assoc", assoc),
@@ -76,11 +87,16 @@ fn sub(args: &[MalVal]) -> Result<MalVal, MalErr> {
     }
     let first = as_int(&args[0])?;
     if args.len() == 1 {
-        return Ok(MalVal::Int(-first));
+        return first
+            .checked_neg()
+            .map(MalVal::Int)
+            .ok_or_else(|| MalErr::Msg("integer overflow".to_string()));
     }
     let mut acc = first;
     for a in &args[1..] {
-        acc -= as_int(a)?;
+        acc = acc
+            .checked_sub(as_int(a)?)
+            .ok_or_else(|| MalErr::Msg("integer overflow".to_string()))?;
     }
     Ok(MalVal::Int(acc))
 }
@@ -88,7 +104,9 @@ fn sub(args: &[MalVal]) -> Result<MalVal, MalErr> {
 fn mul(args: &[MalVal]) -> Result<MalVal, MalErr> {
     let mut prod = 1i64;
     for a in args {
-        prod *= as_int(a)?;
+        prod = prod
+            .checked_mul(as_int(a)?)
+            .ok_or_else(|| MalErr::Msg("integer overflow".to_string()))?;
     }
     Ok(MalVal::Int(prod))
 }
@@ -103,7 +121,9 @@ fn div(args: &[MalVal]) -> Result<MalVal, MalErr> {
         if rhs == 0 {
             return Err(MalErr::Msg("division by zero".to_string()));
         }
-        acc /= rhs;
+        acc = acc
+            .checked_div(rhs)
+            .ok_or_else(|| MalErr::Msg("integer overflow".to_string()))?;
     }
     Ok(MalVal::Int(acc))
 }
@@ -142,6 +162,56 @@ fn not_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Bool(!first.is_truthy()))
 }
 
+fn is_nil(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Nil))))
+}
+fn is_true(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(
+        args.first(),
+        Some(MalVal::Bool(true))
+    )))
+}
+fn is_false(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(
+        args.first(),
+        Some(MalVal::Bool(false))
+    )))
+}
+fn is_symbol(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Sym(_)))))
+}
+fn is_keyword(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(
+        args.first(),
+        Some(MalVal::Keyword(_))
+    )))
+}
+fn is_string(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Str(_)))))
+}
+fn is_number(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Int(_)))))
+}
+fn is_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(match args.first() {
+        Some(MalVal::Builtin(_, _) | MalVal::Eval(_)) => true,
+        Some(MalVal::Closure(c)) => !c.is_macro,
+        _ => false,
+    }))
+}
+fn is_macro(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(
+        args.first(),
+        Some(MalVal::Closure(c)) if c.is_macro
+    )))
+}
+fn is_sequential(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    Ok(MalVal::Bool(matches!(
+        args.first(),
+        Some(MalVal::List(_) | MalVal::Vector(_))
+    )))
+}
+
 fn list_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::List(args.to_vec()))
 }
@@ -156,6 +226,15 @@ fn is_vector(args: &[MalVal]) -> Result<MalVal, MalErr> {
         args.first(),
         Some(MalVal::Vector(_))
     )))
+}
+fn vec_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
+    let first = args
+        .first()
+        .ok_or_else(|| MalErr::Msg("vec expects 1 argument".to_string()))?;
+    let seq = first
+        .as_seq()
+        .ok_or_else(|| MalErr::Msg("vec expects sequence".to_string()))?;
+    Ok(MalVal::Vector(seq.to_vec()))
 }
 fn is_map(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Map(_)))))
@@ -250,8 +329,9 @@ fn count_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
 
 fn empty_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
     match args.first() {
+        Some(MalVal::Nil) => Ok(MalVal::Bool(true)),
         Some(MalVal::List(v) | MalVal::Vector(v)) => Ok(MalVal::Bool(v.is_empty())),
-        _ => Err(MalErr::Msg("empty? expects sequence".to_string())),
+        _ => Err(MalErr::Msg("empty? expects sequence or nil".to_string())),
     }
 }
 
@@ -434,4 +514,47 @@ fn filter_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
         }
     }
     Ok(MalVal::List(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{default_env, eval_str, pr_str};
+
+    #[test]
+    fn checked_arithmetic_rejects_overflow_and_division_by_zero() {
+        let env = default_env();
+        assert!(eval_str("(/ 10 0)", &env).is_err());
+        assert!(eval_str("(+ 9223372036854775807 1)", &env).is_err());
+        assert!(eval_str("(- -9223372036854775808)", &env).is_err());
+        assert!(eval_str("(- -9223372036854775808 1)", &env).is_err());
+        assert!(eval_str("(* 9223372036854775807 2)", &env).is_err());
+        assert!(eval_str("(/ -9223372036854775808 -1)", &env).is_err());
+    }
+
+    #[test]
+    fn collections_predicates_and_reentrant_atom_swap() {
+        let env = default_env();
+        let res = eval_str(
+            r#"
+            (def! m (assoc {:a 1} :b 2))
+            (def! m2 (dissoc m :a))
+            (def! a (atom 5))
+            (swap! a (fn* (cur inc) (+ cur @a inc)) 3)
+            [(get m2 :b) (contains? m2 :a) (empty? nil) (vec (list 1 2))
+             (nil? nil) (true? true) (false? false) (keyword? :k) (number? 9)
+             (string? "s") (symbol? 'x) (fn? +) (sequential? [1]) @a]
+            "#,
+            &env,
+        )
+        .unwrap();
+        assert_eq!(
+            pr_str(&res, true),
+            "[2 false true [1 2] true true true true true true true true true 13]"
+        );
+
+        assert!(eval_str("(swap! a 123)", &env).is_err());
+        assert_eq!(pr_str(&eval_str("@a", &env).unwrap(), true), "13");
+        assert!(eval_str("(nth [1 2] 5)", &env).is_err());
+        assert!(eval_str("(nth [1 2] -1)", &env).is_err());
+    }
 }

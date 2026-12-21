@@ -215,3 +215,37 @@ fn unescape_string(raw: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{read_all, read_str};
+    use crate::types::MalVal;
+
+    #[test]
+    fn reads_comments_commas_reader_macros_and_escapes() {
+        assert_eq!(read_str("   ; only comment\n").unwrap(), None);
+        let forms = read_all("'(1, 2) `[~a ~@b] @c \"hi\\t\\n\"").unwrap();
+        assert_eq!(forms.len(), 4);
+        assert_eq!(forms[3], MalVal::Str("hi\t\n".to_string()));
+    }
+
+    #[test]
+    fn rejects_malformed_reader_inputs() {
+        for bad in [
+            "(1 2",
+            "[1 2",
+            "{:a 1",
+            "{:a}",
+            "{1 2}",
+            ")",
+            "]",
+            "}",
+            "\"unterminated",
+            "\"trailing\\",
+            "'",
+            "~@",
+        ] {
+            assert!(read_str(bad).is_err(), "expected reader error for {bad}");
+        }
+    }
+}
