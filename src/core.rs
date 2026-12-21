@@ -155,60 +155,76 @@ fn gte(a: &[MalVal]) -> Result<MalVal, MalErr> {
     cmp_op(a, |x, y| x >= y)
 }
 
+fn unary_arg<'a>(args: &'a [MalVal], name: &str) -> Result<&'a MalVal, MalErr> {
+    if args.len() != 1 {
+        return Err(MalErr::Msg(format!("{name} expects 1 argument")));
+    }
+    Ok(&args[0])
+}
+
 fn not_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    let first = args
-        .first()
-        .ok_or_else(|| MalErr::Msg("not expects 1 arg".to_string()))?;
-    Ok(MalVal::Bool(!first.is_truthy()))
+    Ok(MalVal::Bool(!unary_arg(args, "not")?.is_truthy()))
 }
 
 fn is_nil(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Nil))))
+    Ok(MalVal::Bool(matches!(
+        unary_arg(args, "nil?")?,
+        MalVal::Nil
+    )))
 }
 fn is_true(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Bool(matches!(
-        args.first(),
-        Some(MalVal::Bool(true))
+        unary_arg(args, "true?")?,
+        MalVal::Bool(true)
     )))
 }
 fn is_false(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Bool(matches!(
-        args.first(),
-        Some(MalVal::Bool(false))
+        unary_arg(args, "false?")?,
+        MalVal::Bool(false)
     )))
 }
 fn is_symbol(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Sym(_)))))
+    Ok(MalVal::Bool(matches!(
+        unary_arg(args, "symbol?")?,
+        MalVal::Sym(_)
+    )))
 }
 fn is_keyword(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Bool(matches!(
-        args.first(),
-        Some(MalVal::Keyword(_))
+        unary_arg(args, "keyword?")?,
+        MalVal::Keyword(_)
     )))
 }
 fn is_string(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Str(_)))))
+    Ok(MalVal::Bool(matches!(
+        unary_arg(args, "string?")?,
+        MalVal::Str(_)
+    )))
 }
 fn is_number(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Int(_)))))
+    Ok(MalVal::Bool(matches!(
+        unary_arg(args, "number?")?,
+        MalVal::Int(_)
+    )))
 }
 fn is_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    Ok(MalVal::Bool(match args.first() {
-        Some(MalVal::Builtin(_, _) | MalVal::Eval(_)) => true,
-        Some(MalVal::Closure(c)) => !c.is_macro,
+    Ok(MalVal::Bool(match unary_arg(args, "fn?")? {
+        MalVal::Builtin(_, _) | MalVal::Eval(_) => true,
+        MalVal::Closure(c) => !c.is_macro,
         _ => false,
     }))
 }
 fn is_macro(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Bool(matches!(
-        args.first(),
-        Some(MalVal::Closure(c)) if c.is_macro
+        unary_arg(args, "macro?")?,
+        MalVal::Closure(c) if c.is_macro
     )))
 }
 fn is_sequential(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Bool(matches!(
-        args.first(),
-        Some(MalVal::List(_) | MalVal::Vector(_))
+        unary_arg(args, "sequential?")?,
+        MalVal::List(_) | MalVal::Vector(_)
     )))
 }
 
@@ -216,28 +232,32 @@ fn list_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::List(args.to_vec()))
 }
 fn is_list(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::List(_)))))
+    Ok(MalVal::Bool(matches!(
+        unary_arg(args, "list?")?,
+        MalVal::List(_)
+    )))
 }
 fn vector_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Vector(args.to_vec()))
 }
 fn is_vector(args: &[MalVal]) -> Result<MalVal, MalErr> {
     Ok(MalVal::Bool(matches!(
-        args.first(),
-        Some(MalVal::Vector(_))
+        unary_arg(args, "vector?")?,
+        MalVal::Vector(_)
     )))
 }
 fn vec_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    let first = args
-        .first()
-        .ok_or_else(|| MalErr::Msg("vec expects 1 argument".to_string()))?;
+    let first = unary_arg(args, "vec")?;
     let seq = first
         .as_seq()
         .ok_or_else(|| MalErr::Msg("vec expects sequence".to_string()))?;
     Ok(MalVal::Vector(seq.to_vec()))
 }
 fn is_map(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Map(_)))))
+    Ok(MalVal::Bool(matches!(
+        unary_arg(args, "map?")?,
+        MalVal::Map(_)
+    )))
 }
 
 fn hash_map(args: &[MalVal]) -> Result<MalVal, MalErr> {
@@ -428,7 +448,10 @@ fn atom_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
 }
 
 fn is_atom(args: &[MalVal]) -> Result<MalVal, MalErr> {
-    Ok(MalVal::Bool(matches!(args.first(), Some(MalVal::Atom(_)))))
+    Ok(MalVal::Bool(matches!(
+        unary_arg(args, "atom?")?,
+        MalVal::Atom(_)
+    )))
 }
 
 fn deref_fn(args: &[MalVal]) -> Result<MalVal, MalErr> {
@@ -556,5 +579,8 @@ mod tests {
         assert_eq!(pr_str(&eval_str("@a", &env).unwrap(), true), "13");
         assert!(eval_str("(nth [1 2] 5)", &env).is_err());
         assert!(eval_str("(nth [1 2] -1)", &env).is_err());
+        assert!(eval_str("(nil?)", &env).is_err());
+        assert!(eval_str("(nil? nil 1)", &env).is_err());
+        assert!(eval_str("(list?)", &env).is_err());
     }
 }

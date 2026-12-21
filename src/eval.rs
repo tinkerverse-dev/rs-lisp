@@ -176,27 +176,40 @@ pub fn eval(mut ast: MalVal, mut env: MalEnv) -> Result<MalVal, MalErr> {
                     return macroexpand(arg, &env);
                 }
                 "try*" => {
-                    if items.len() < 2 {
-                        return Err(MalErr::Msg("try* expects body".to_string()));
+                    if items.len() < 2 || items.len() > 3 {
+                        return Err(MalErr::Msg(
+                            "try* expects body and optional (catch* sym expr)".to_string(),
+                        ));
                     }
+                    let catch_clause = if let Some(raw_catch) = items.get(2) {
+                        let MalVal::List(catch_form) = raw_catch else {
+                            return Err(MalErr::Msg(
+                                "try* second argument must be (catch* sym expr)".to_string(),
+                            ));
+                        };
+                        if catch_form.len() != 3
+                            || !matches!(&catch_form[0], MalVal::Sym(s) if s == "catch*")
+                        {
+                            return Err(MalErr::Msg(
+                                "try* catch clause must have form (catch* sym expr)".to_string(),
+                            ));
+                        }
+                        let MalVal::Sym(ref err_sym) = catch_form[1] else {
+                            return Err(MalErr::Msg("catch* variable must be symbol".to_string()));
+                        };
+                        Some((err_sym.clone(), catch_form[2].clone()))
+                    } else {
+                        None
+                    };
                     match eval(items[1].clone(), Rc::clone(&env)) {
                         Ok(val) => return Ok(val),
                         Err(err) => {
-                            if let Some(MalVal::List(catch_form)) = items.get(2) {
-                                if catch_form.len() == 3
-                                    && matches!(&catch_form[0], MalVal::Sym(s) if s == "catch*")
-                                {
-                                    let MalVal::Sym(ref err_sym) = catch_form[1] else {
-                                        return Err(MalErr::Msg(
-                                            "catch* variable must be symbol".to_string(),
-                                        ));
-                                    };
-                                    let catch_env = EnvData::new(Some(Rc::clone(&env)));
-                                    catch_env.borrow_mut().set(err_sym, err.into_val());
-                                    ast = catch_form[2].clone();
-                                    env = catch_env;
-                                    continue;
-                                }
+                            if let Some((err_sym, handler_ast)) = catch_clause {
+                                let catch_env = EnvData::new(Some(Rc::clone(&env)));
+                                catch_env.borrow_mut().set(&err_sym, err.into_val());
+                                ast = handler_ast;
+                                env = catch_env;
+                                continue;
                             }
                             return Err(err);
                         }
@@ -352,6 +365,15 @@ mod tests {
             ),
             "5"
         );
+        // Per MAL Step 6, eval runs in the root environment, not local let* scopes.
+        assert!(eval_str("(let* (local_only 99) (eval 'local_only))", &env).is_err());
+        assert_eq!(
+            pr_str(
+                &eval_str("(let* (x 1) (do (eval '(def! root_y 7)) root_y))", &env).unwrap(),
+                true
+            ),
+            "7"
+        );
     }
 
     #[test]
@@ -380,6 +402,10 @@ mod tests {
             "(if true)",
             "(fn* (1) 2)",
             "(try*)",
+            "(try* 42 (not-catch e e))",
+            "(try* 42 (catch* 1 2))",
+            "(try* 42 (catch* e e) extra)",
+            "((fn* (& a b) a) 1 2)",
             "(42 1 2)",
             "(eval 1 2)",
         ] {

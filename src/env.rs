@@ -31,6 +31,11 @@ impl EnvData {
                 let rest_name = params.get(i + 1).ok_or_else(|| {
                     MalErr::Msg("missing variadic parameter after '&'".to_string())
                 })?;
+                if i + 2 != params.len() || rest_name == "&" {
+                    return Err(MalErr::Msg(
+                        "variadic '&' must be followed by exactly one parameter name".to_string(),
+                    ));
+                }
                 let tail = if idx < exprs.len() {
                     exprs[idx..].to_vec()
                 } else {
@@ -113,5 +118,11 @@ mod tests {
         )
         .is_err());
         assert!(EnvData::with_bindings(None, &["&".to_string()], &[]).is_err());
+        assert!(EnvData::with_bindings(
+            None,
+            &["&".to_string(), "a".to_string(), "b".to_string()],
+            &[MalVal::Int(1)]
+        )
+        .is_err());
     }
 }

@@ -8,8 +8,12 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let env = default_env();
 
-    if args.len() >= 2 && args[0] == "-e" {
-        match eval_str(&args[1], &env) {
+    if args.first().map(String::as_str) == Some("-e") {
+        let Some(expr) = args.get(1) else {
+            eprintln!("error: -e requires an expression argument");
+            process::exit(1);
+        };
+        match eval_str(expr, &env) {
             Ok(val) => println!("{}", pr_str(&val, true)),
             Err(err) => {
                 eprintln!("error: {}", err.display_string());

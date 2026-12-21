@@ -95,6 +95,10 @@ fn cli_eval_flag_and_repl_stdin_session() {
     assert_eq!(err.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&err.stderr).contains("division by zero"));
 
+    let missing_expr = Command::new(bin).arg("-e").output().unwrap();
+    assert_eq!(missing_expr.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&missing_expr.stderr).contains("requires"));
+
     let mut child = Command::new(bin)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
