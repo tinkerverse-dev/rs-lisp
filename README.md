@@ -1,5 +1,8 @@
 # rs-lisp
 
+[![CI](https://github.com/tinkerverse-dev/rs-lisp/actions/workflows/ci.yml/badge.svg)](https://github.com/tinkerverse-dev/rs-lisp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A Make-A-Lisp (MAL) Step 0-9 Lisp interpreter written in pure Rust (`std` only: `Rc`, `RefCell`, `BTreeMap`, zero external crates). It supports lexical closures, iterative Tail-Call Optimization (`TCO`), `defmacro!`, `quasiquote`/`unquote`/`splice-unquote` across lists and vectors, mutable `atom` cells, structured `try*`/`catch*`/`throw` exceptions, first-class `eval`, and an interactive REPL.
 
 ## Architecture
